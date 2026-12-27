@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="style.css"><title>House of Memories</title>
+<header><h1>House of Memories</h1></header>
+<main><form id="gate" class="row"><input id="pw" type="password" placeholder="Group password" required><button class="go">Come in</button></form>
+<div id="app" hidden><div class="row"><input id="q" type="search" placeholder="Search names or words"><button id="music" hidden>Play music</button><button id="show">Slideshow</button></div>
+<nav id="tabs" class="row"></nav><div id="grid"></div></div></main>
+<dialog id="view"><img id="big" alt=""><p id="cap"></p><button id="prev">Back</button> <button id="next">Next</button> <button id="shut">Close</button></dialog>
+<audio id="song" loop></audio>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script>
+<script>
+let d,tab,pics=[],n=0,timer;
+async function dl(x){const r=ok(await db.storage.from('hom').createSignedUrl(x.path,60,{download:x.path.split('/').pop()}));location.href=r.signedUrl}
+function open_(k){n=(k+pics.length)%pics.length;const x=pics[n];$('#big').src=d.u[x.path];$('#cap').textContent=[x.person,x.note].filter(Boolean).join(': ');$('#view').open||$('#view').showModal()}
+function card(x){const src=d.u[x.path];let m;
+ if(x.kind==='photo'||(x.kind==='certificate'&&/\.(jpe?g|png|webp|gif)$/i.test(x.path))){const k=pics.push(x)-1;m=el('img',{src,alt:x.person||'Memory',loading:'lazy',onclick:()=>open_(k)})}
+ else if(x.kind==='video')m=el('video',{src,controls:true,preload:'metadata'});
+ const acts=x.kind==='link'?[el('button',{textContent:'Open',onclick:()=>window.open(x.url,'_blank','noopener')}),el('button',{textContent:'Copy link',onclick:e=>{navigator.clipboard.writeText(x.url);e.target.textContent='Copied'}})]:[el('button',{textContent:'Download',onclick:()=>dl(x)})];
+ return el('figure',{},m,el('h2',{textContent:x.person||''}),el('p',{textContent:x.note||''}),x.taken&&el('small',{textContent:x.taken}),el('div',{className:'row'},...acts))}
+function draw(){const q=$('#q').value.toLowerCase();pics=[];
+ $('#tabs').replaceChildren(...d.s.map(s=>el('button',{textContent:s.name,className:s.id===tab?'on':'',onclick:()=>{tab=s.id;draw()}})));
+ const list=d.i.filter(x=>q?(x.person+' '+x.note).toLowerCase().includes(q):x.section_id===tab);
+ $('#grid').replaceChildren(...(list.length?list.map(card):[el('p',{textContent:'Nothing here yet.'})]))}
+async function start(){d=await load();tab=d.s[0]?.id;$('#gate').hidden=true;$('#app').hidden=false;
+ if(d.c.song_path){$('#song').src=d.u[d.c.song_path];$('#music').hidden=false}draw()}
+$('#gate').onsubmit=async e=>{e.preventDefault();ok(await db.auth.signInWithPassword({email:'viewer@houseofmemories.app',password:$('#pw').value}));await start();$('#song').src&&$('#music').click()};
+$('#music').onclick=()=>{const a=$('#song');if(a.paused){a.play();$('#music').textContent='Pause music'}else{a.pause();$('#music').textContent='Play music'}};
+$('#q').oninput=draw;$('#prev').onclick=()=>open_(n-1);$('#next').onclick=()=>open_(n+1);$('#shut').onclick=()=>$('#view').close();
+$('#view').onclose=()=>clearInterval(timer);
+$('#show').onclick=()=>{if(!pics.length)return;open_(0);timer=setInterval(()=>open_(n+1),4000)};
+db.from('hom_settings').select('id').maybeSingle().then(r=>r.data&&start());
+</script>

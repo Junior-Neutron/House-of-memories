@@ -1,0 +1,45 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="style.css"><title>House of Memories admin</title>
+<header><h1>Memories admin</h1></header>
+<main><form id="gate" class="row"><input id="pw" type="password" placeholder="Admin password" required><button class="go">Sign in</button></form>
+<div id="app" hidden>
+<h2>Tabs</h2><div class="row"><select id="sec"></select><button id="newS">New tab</button><button id="renS">Rename</button><button id="delS">Delete tab</button></div>
+<h2>Add to this tab</h2><form id="add" class="row"><select id="kind"><option>photo<option>video<option>file<option>certificate<option>link</select>
+<input id="files" type="file" multiple><input id="url" type="url" placeholder="https://link" hidden><input id="person" placeholder="Name"><textarea id="note" placeholder="Something about it"></textarea><input id="taken" type="date"><button class="go" id="save">Add</button></form>
+<h2>Background song</h2><div class="row"><audio id="song" controls></audio><input id="mp3" type="file" accept="audio/*"><button id="noSong">Remove song</button></div>
+<h2>Passwords</h2><form id="pwf" class="row"><select id="who"><option value="viewer">Friends (main website)<option value="admin">Admin (this dashboard)</select><input id="np" type="password" placeholder="New password" minlength="8" required><input id="np2" type="password" placeholder="Type it again" required><button class="go">Change password</button></form>
+<h2>In this tab</h2><div id="grid"></div></div></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script>
+<script>
+let d,tab;
+const store=()=>db.storage.from('hom');
+async function put(f,dir){const p=dir+'/'+crypto.randomUUID()+'/'+f.name.replace(/[^\w.-]/g,'_');ok(await store().upload(p,f));return p}
+const rm=async p=>p.length&&ok(await store().remove(p));
+function card(x){const src=d.u[x.path];
+ const m=x.kind==='video'?el('video',{src,controls:true}):/\.(jpe?g|png|webp|gif)$/i.test(x.path||'')?el('img',{src}):el('p',{textContent:x.url||x.path.split('/').pop()});
+ const p=el('input',{value:x.person,placeholder:'Name'}),t=el('textarea',{value:x.note,placeholder:'Something about it'});
+ return el('figure',{},m,p,t,el('div',{className:'row'},el('button',{textContent:'Save',className:'go',onclick:async()=>{ok(await db.from('hom_items').update({person:p.value,note:t.value}).eq('id',x.id));refresh()}}),
+ el('button',{textContent:'Remove',onclick:async()=>{if(!confirm('Remove this?'))return;ok(await db.from('hom_items').delete().eq('id',x.id));await rm([x.path].filter(Boolean));refresh()}})))}
+function draw(){$('#sec').replaceChildren(...d.s.map(s=>el('option',{value:s.id,textContent:s.name,selected:s.id===tab})));
+ $('#grid').replaceChildren(...d.i.filter(x=>x.section_id===tab).map(card));
+ d.c.song_path?$('#song').src=d.u[d.c.song_path]:$('#song').removeAttribute('src')}
+async function refresh(){d=await load();if(!d.s.some(s=>s.id===tab))tab=d.s[0]?.id;draw()}
+const start=()=>{$('#gate').hidden=true;$('#app').hidden=false;refresh()};
+$('#gate').onsubmit=async e=>{e.preventDefault();ok(await db.auth.signInWithPassword({email:'admin@houseofmemories.app',password:$('#pw').value}));start()};
+$('#sec').onchange=e=>{tab=e.target.value;draw()};
+$('#newS').onclick=async()=>{const name=prompt('Tab name');if(!name)return;tab=ok(await db.from('hom_sections').insert({name}).select().single()).id;refresh()};
+$('#renS').onclick=async()=>{const name=prompt('New name');if(!name)return;ok(await db.from('hom_sections').update({name}).eq('id',tab));refresh()};
+$('#delS').onclick=async()=>{if(!confirm('Delete this tab and everything in it?'))return;const p=d.i.filter(x=>x.section_id===tab&&x.path).map(x=>x.path);ok(await db.from('hom_sections').delete().eq('id',tab));await rm(p);refresh()};
+$('#kind').onchange=e=>{const l=e.target.value==='link';$('#url').hidden=!l;$('#files').hidden=l};
+$('#add').onsubmit=async e=>{e.preventDefault();const kind=$('#kind').value,link=kind==='link',list=link?[null]:[...$('#files').files];
+ if(!tab||!list.length||(link&&!/^https?:\/\//i.test($('#url').value)))return alert('Choose a file, or enter a full link.');
+ $('#save').disabled=true;$('#save').textContent='Adding…';
+ try{for(const f of list){const path=f?await put(f,'items'):null;ok(await db.from('hom_items').insert({section_id:tab,kind,path,url:link?$('#url').value:null,person:$('#person').value,note:$('#note').value,taken:$('#taken').value||null}))}$('#add').reset();$('#kind').onchange({target:$('#kind')})}
+ finally{$('#save').disabled=false;$('#save').textContent='Add';refresh()}};
+async function setSong(p){const old=d.c.song_path;ok(await db.from('hom_settings').update({song_path:p}).eq('id',1));if(old)await rm([old]);refresh()}
+$('#mp3').onchange=async e=>{const f=e.target.files[0];if(f){await setSong(await put(f,'songs'));alert('Song saved');e.target.value=''}};
+$('#noSong').onclick=()=>confirm('Remove the song?')&&setSong(null);
+$('#pwf').onsubmit=async e=>{e.preventDefault();const p=$('#np').value;if(p!==$('#np2').value)return alert('The two passwords do not match.');
+ok(await($('#who').value==='admin'?db.auth.updateUser({password:p}):db.rpc('hom_set_viewer_password',{new_password:p})));$('#pwf').reset();alert('Password changed')};
+const key=location.hash.slice(1);
+key?db.auth.signInWithPassword({email:'admin@houseofmemories.app',password:key}).then(r=>r.error?alert('This private link no longer works.'):start()):db.auth.getSession().then(r=>r.data.session?.user.email.startsWith('admin@')&&start());
+</script>
